@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MIMIC GLOVE | Smart Dashboard</title>
+    <style> 
+        :root {
+            --neon-blue: #00f2ff;
+            --bg-dark: #0a0b10;
+            --card-bg: #161b22;
+            --text-main: #e6edf3;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: var(--bg-dark);
+            color: var(--text-main);
+            margin: 0;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+
+        header {
+            width: 100%;
+            padding: 15px 40px;
+            display: flex;
+            flex-direction: row;
+            align-items: center;
+            justify-content: space-between; 
+            border-bottom: 2px solid var(--neon-blue);
+            box-shadow: 0 0 15px rgba(0, 242, 255, 0.2);
+            background-color: black;
+            box-sizing: border-box;
+        }
+
+        header h1 {
+            margin: 0;
+            font-size: 5rem;
+            flex-grow: 1;
+            text-align: center;
+            white-space: nowrap;
+        }
+
+        .container {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 20px;
+            padding: 30px;
+            max-width: 1200px;
+            width: 100%;
+        }
+
+        .card {
+            background: var(--card-bg);
+            border-radius: 12px;
+            padding: 20px;
+            border: 1px solid #30363d;
+        }
+
+        .visualizer {
+            height: 300px;
+            background: #000;
+            border-radius: 8px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            border: 1px dashed var(--neon-blue);
+            color: #58a6ff;
+        }
+
+        .ecu-button {
+            text-decoration: none;
+            color: var(--neon-blue);
+            border: 1px solid var(--neon-blue);
+            padding: 8px 20px;
+            border-radius: 5px;
+            font-size: 0.9rem;
+            font-weight: bold;
+            transition: 0.3s ease;
+            display: inline-block;
+        }
+
+        .ecu-button:hover {
+            background: var(--neon-blue);
+            color: black;
+            box-shadow: 0 0 10px var(--neon-blue);
+        }
+
+        .sensor-data {
+            color: var(--neon-blue);
+            font-family: monospace;
+            font-size: 1.2rem;
+            margin-top: 10px;
+        }
+    </style>
+</head>
+<body>
+
+<header>
+    <div style="width: 40px;"></div> <h1>MIMIC GLOVE</h1>
+    <div class="header-actions">
+        <a href="https://ecu.edu.eg/" target="_blank" class="ecu-button">ECU</a>
+    </div>
+</header>
+
+<div class="container">
+    <div class="card">
+        <h2>Orientation (Live)</h2>
+        <div class="visualizer" id="viz-box">
+            ROLL: <span id="roll">0</span>° | PITCH: <span id="pitch">0</span>°
+        </div>
+    </div>
+
+    <div class="card">
+        <h2>System Communication</h2>
+        <div class="visualizer" style="height: 100px; font-size: 1.5rem;">
+            <span id="status-message">CONNECTING...</span>
+        </div>
+        <div class="sensor-row">
+            <p style="color: #8b949e; margin: 10px 0 5px;">Raw ESP32 Stream:</p>
+            <div id="raw-stream" class="sensor-data">No data received</div>
+            <p style="color: #8b949e; margin: 15px 0 5px;">Last Packet:</p>
+            <div id="last-sync" style="color: var(--neon-blue);">--:--:--</div>
+        </div>
+    </div>
+</div>
+
+<script>
+    /** * CONFIGURATION 
+     * 1. Set ESP32_IP to your ESP32's IP address
+     * 2. Use your Blynk Auth Token
+     */
+    const ESP32_IP = "192.168.1.XX"; // Change this to your ESP32's IP address
+    const BLYNK_TOKEN = "g5DqSKpXEE-DoRac2p0JqXHmbkZMzfRb";
+    
+    const gateway = `ws://${ESP32_IP}:81/`;
+    const BLYNK_URL = `https://blynk.cloud/external/api/get?token=${BLYNK_TOKEN}`;
+    
+    let socket;
+
+    // --- WEBSOCKET HANDLER (Local High-Speed) ---
+    function initWebSocket() {
+        console.log("Establishing WebSocket connection...");
+        socket = new WebSocket(gateway);
+
+        socket.onopen = () => {
+            document.getElementById('status-message').innerText = "ESP32 CONNECTED";
+            document.getElementById('status-message').style.color = "#00f2ff";
+        };
+
+        socket.onclose = () => {
+            document.getElementById('status-message').innerText = "DISCONNECTED";
+            document.getElementById('status-message').style.color = "#ff4d4d";
+            setTimeout(initWebSocket, 2000); // Attempt reconnection
+        };
+
+        socket.onmessage = (event) => {
+            // Assume ESP32 sends "roll,pitch" string
+            const data = event.data;
+            document.getElementById('raw-stream').innerText = data;
+            document.getElementById('last-sync').innerText = new Date().toLocaleTimeString();
+
+            const values = data.split(',');
+            if (values.length >= 2) {
+                document.getElementById('roll').innerText = values[0];
+                document.getElementById('pitch').innerText = values[1];
+            }
+        };
+
+        socket.onerror = (error) => {
+            console.log("WebSocket Error: ", error);
+        };
+    }
+
+    // --- BLYNK HANDLER (Cloud Status) ---
+    async function updateBlynkData() {
+        try {
+            // Fetching Virtual Pin 11 (e.g. Battery or generic health)
+            const response = await fetch(BLYNK_URL + "&v11");
+            const value = await response.text();
+            console.log("Blynk Status (V11):", value);
+        } catch (err) {
+            console.log("Blynk Sync Failed.");
+        }
+    }
+
+    // Initialize both connections
+    window.onload = () => {
+        initWebSocket();
+        setInterval(updateBlynkData, 5000); // Update from Cloud every 5 seconds
+    };
+</script>
+
+</body>
+</html>
